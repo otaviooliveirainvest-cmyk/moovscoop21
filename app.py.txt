@@ -1,0 +1,68 @@
+# app.py
+import streamlit as st
+import pandas as pd
+import yfinance as yf
+import datetime
+from ta.trend import EMAIndicator
+import plotly.graph_objects as go
+
+st.set_page_config(page_title="Sinais Binários", layout="wide")
+
+st.title("📈 Sistema de Sinais para Opções Binárias (EMA 9/14)")
+st.markdown("Desenvolvido para identificar **melhores momentos de compra e venda**, com base em médias móveis exponenciais.")
+
+# --- Entrada do usuário ---
+symbol = st.text_input("Ativo (ex: EURUSD=X, BTC-USD, AAPL):", "EURUSD=X")
+period = st.selectbox("Período:", ["1d", "5d", "1mo", "3mo"], index=1)
+interval = st.selectbox("Intervalo:", ["1m", "5m", "15m", "30m", "1h"], index=2)
+
+# --- Função para obter dados ---
+@st.cache_data(ttl=60)
+def get_data(symbol, period, interval):
+    data = yf.download(symbol, period=period, interval=interval)
+    return data
+
+if st.button("🔄 Atualizar dados"):
+    st.cache_data.clear()
+
+data = get_data(symbol, period, interval)
+
+if data.empty:
+    st.error("Não foi possível carregar dados para este ativo.")
+    st.stop()
+
+# --- Cálculo das EMAs ---
+data["EMA9"] = EMAIndicator(close=data["Close"], window=9).ema_indicator()
+data["EMA14"] = EMAIndicator(close=data["Close"], window=14).ema_indicator()
+
+# --- Determinar sinal atual ---
+ultima_linha = data.iloc[-1]
+prev = data.iloc[-2]
+
+if prev["EMA9"] <= prev["EMA14"] and ultima_linha["EMA9"] > ultima_linha["EMA14"]:
+    sinal = "📈 COMPRA"
+    cor = "green"
+elif prev["EMA9"] >= prev["EMA14"] and ultima_linha["EMA9"] < ultima_linha["EMA14"]:
+    sinal = "📉 VENDA"
+    cor = "red"
+else:
+    sinal = "⏸️ AGUARDE"
+    cor = "gray"
+
+st.markdown(f"### Sinal Atual: <span style='color:{cor};font-size:28px'>{sinal}</span>", unsafe_allow_html=True)
+
+# --- Gráfico ---
+fig = go.Figure()
+fig.add_trace(go.Candlestick(
+    x=data.index,
+    open=data["Open"], high=data["High"],
+    low=data["Low"], close=data["Close"],
+    name="Candles"
+))
+fig.add_trace(go.Scatter(x=data.index, y=data["EMA9"], line=dict(color="blue", width=1.5), name="EMA 9"))
+fig.add_trace(go.Scatter(x=data.index, y=data["EMA14"], line=dict(color="orange", width=1.5), name="EMA 14"))
+fig.update_layout(title=f"{symbol} - {interval} / {period}", xaxis_rangeslider_visible=False)
+st.plotly_chart(fig, use_container_width=True)
+
+# --- Rodapé ---
+st.caption("⚠️ Este sistema é educativo e não constitui recomendação de investimento.")
